@@ -21,7 +21,13 @@ def _solve_quadratic_subproblem(center, curvature, total):
     )
 
 
-def sequential_quadratic_programming(gains, total, tol=1e-8, max_iter=500):
+def sequential_quadratic_programming(
+    gains,
+    total,
+    tol=1e-8,
+    max_iter=500,
+    history=None,
+):
     gains, total = validate_problem(gains, total)
     power = np.full(gains.size, total / gains.size)
     if total == 0 or np.all(gains == 0):
@@ -34,8 +40,19 @@ def sequential_quadratic_programming(gains, total, tol=1e-8, max_iter=500):
         center = power - objective_gradient / curvature
         candidate = _solve_quadratic_subproblem(center, curvature, total)
         direction = candidate - power
+        direction_norm = np.linalg.norm(direction)
 
-        if np.linalg.norm(direction) <= tol:
+        if direction_norm <= tol:
+            if history is not None:
+                history.append(
+                    {
+                        "method": "SQP",
+                        "iteration": iteration,
+                        "allocation_change_w": direction_norm,
+                        "step_measure": "line-search alpha",
+                        "step_value": 1.0,
+                    }
+                )
             return candidate, iteration, True
 
         current_objective = -np.sum(np.log1p(gains * power)) / LN2
@@ -50,6 +67,17 @@ def sequential_quadratic_programming(gains, total, tol=1e-8, max_iter=500):
 
         if step <= 1e-10:
             return power, iteration, False
-        power = project_simplex(power + step * direction, total)
+        updated = project_simplex(power + step * direction, total)
+        if history is not None:
+            history.append(
+                {
+                    "method": "SQP",
+                    "iteration": iteration,
+                    "allocation_change_w": np.linalg.norm(updated - power),
+                    "step_measure": "line-search alpha",
+                    "step_value": step,
+                }
+            )
+        power = updated
 
     return power, max_iter, False
